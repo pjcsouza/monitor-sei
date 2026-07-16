@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitoramento SEI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .tab-btn { transition: all 0.2s ease-in-out; }
+        .modal-active { display: flex !important; }
+        .clickable-row { cursor: pointer; }
+        .clickable-row:hover { background-color: #f3f4f6 !important; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans p-6">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-6 flex flex-col md:flex-row justify-between items-start md:items-center border-b pb-4 border-gray-300 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900">Monitoramento de Processos</h1>
+                <p class="text-gray-600 mt-1">Acompanhamento automático do sistema SEI</p>
+            </div>
+            
+            <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                <div class="text-left md:text-right">
+                    <p class="text-sm text-gray-500">Última atualização do sistema:</p>
+                    <p id="ultima-varredura" class="font-semibold text-blue-600">Aguardando...</p>
+                </div>
+                <button onclick="abrirModalNovo()" class="bg-blue-600 text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-blue-700 shadow-sm transition-colors flex items-center gap-2 h-max">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                    Adicionar Processo
+                </button>
+            </div>
+        </header>
+
+        <!-- Filtros e Abas -->
+        <div class="flex flex-col xl:flex-row justify-between items-center mb-6 gap-4">
+            <div class="w-full xl:w-3/4 flex flex-col sm:flex-row gap-3">
+                <div class="relative w-full sm:w-2/4">
+                    <input type="text" id="input-busca" placeholder="Buscar por número, campus ou eixo..." 
+                           class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white text-sm"
+                           onkeyup="renderizarTela()">
+                    <div class="absolute left-3 top-2.5 text-gray-400">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </div>
+                </div>
+
+                <select id="select-status" onchange="renderizarTela()" 
+                        class="w-full sm:w-1/4 px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-sm text-gray-700">
+                    <option value="Todos">Todos os Status</option>
+                    <option value="Sem status">Sem status</option>
+                    <option value="Em andamento">Em andamento</option>
+                    <option value="recurso">Recurso</option>
+                    <option value="Finalizado">Finalizado</option>
+                </select>
+
+                <select id="select-ordenacao" onchange="renderizarTela()" 
+                        class="w-full sm:w-1/4 px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-sm text-gray-700">
+                    <optgroup label="Última Movimentação">
+                        <option value="mov_recente">Mais recentes primeiro</option>
+                        <option value="mov_antigo">Mais antigas primeiro</option>
+                    </optgroup>
+                    <optgroup label="Último Documento">
+                        <option value="doc_recente">Doc. mais recentes primeiro</option>
+                        <option value="doc_antigo">Doc. mais antigos primeiro</option>
+                    </optgroup>
+                </select>
+            </div>
+
+            <div class="flex bg-gray-200 p-1 rounded-lg w-full xl:w-auto mt-2 xl:mt-0">
+                <button id="btn-aba-todos" onclick="mudarAba('todos')" class="tab-btn flex-1 md:flex-none px-6 py-2 rounded-md font-medium text-sm bg-white shadow text-gray-800">Todos</button>
+                <button id="btn-aba-favoritos" onclick="mudarAba('favoritos')" class="tab-btn flex-1 md:flex-none px-6 py-2 rounded-md font-medium text-sm text-gray-600 hover:text-gray-800">★ Favoritos (<span id="contador-favoritos">0</span>)</button>
+            </div>
+        </div>
+
+        <!-- Tabela Principal Resumida -->
+        <div class="bg-white shadow-sm rounded-lg overflow-hidden border border-gray-200 overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th scope="col" class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-12">Fav</th>
+                        <th scope="col" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Campus e Eixo</th>
+                        <th scope="col" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:text-blue-600 transition-colors" title="Ordem atual segue o filtro superior">Última Movimentação ↕</th>
+                        <th scope="col" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:text-blue-600 transition-colors" title="Ordem atual segue o filtro superior">Último Doc. ↕</th>
+                        <th scope="col" class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-processos" class="bg-white divide-y divide-gray-200">
+                </tbody>
+            </table>
+        </div>
+        
+        <div id="mensagem-vazia" class="hidden text-center py-12 text-gray-500">
+            Nenhum processo encontrado com estes filtros.
+        </div>
+    </div>
+
+    <!-- MODAL: Adicionar Novo Processo -->
+    <div id="modal-novo" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-lg flex flex-col">
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50 rounded-t-lg">
+                <h2 class="text-lg font-bold text-gray-800">Adicionar Processo do SEI</h2>
+                <button onclick="fecharModalNovo()" class="text-gray-500 hover:text-gray-700 focus:outline-none">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div class="p-6">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Cole o link completo da pesquisa do SEI:</label>
+                <input type="url" id="input-novo-link" placeholder="https://sei.ifpe.edu.br/..." 
+                       class="w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                <p class="text-xs text-gray-500 mt-3 flex gap-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    O sistema irá acessar o link, capturar o número do processo automaticamente e iniciar o monitoramento.
+                </p>
+            </div>
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end gap-3 rounded-b-lg">
+                <button onclick="fecharModalNovo()" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-100">Cancelar</button>
+                <button onclick="salvarNovoProcesso()" id="btn-salvar-novo" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 shadow flex items-center gap-2">
+                    Adicionar ao Monitoramento
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Detalhes e Edição -->
+    <div id="modal-detalhes" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 border-b flex justify-between items-center bg-gray-50 rounded-t-lg">
+                <h2 class="text-lg font-bold text-gray-800" id="modal-titulo">Detalhes do Processo</h2>
+                <button onclick="fecharModal()" class="text-gray-500 hover:text-gray-700">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            
+            <div class="p-6 overflow-y-auto flex-1">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 bg-blue-50 p-4 rounded-lg border border-blue-100">
+                    <div>
+                        <p class="text-xs text-blue-500 font-semibold uppercase">Andamentos / Documentos</p>
+                        <p id="modal-info-qtd" class="text-sm text-gray-800 mt-1"></p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-blue-500 font-semibold uppercase">Detalhamento Última Mov.</p>
+                        <p id="modal-info-mov" class="text-sm text-gray-800 mt-1 whitespace-pre-wrap"></p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <a id="modal-link-sei" href="#" target="_blank" class="text-blue-600 hover:underline font-medium text-sm flex items-center gap-1 w-max">
+                            Acessar Processo no SEI &rarr;
+                        </a>
+                    </div>
+                </div>
+
+                <form id="form-custom" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <input type="hidden" id="modal-input-url">
+                    <input type="hidden" id="modal-input-numero">
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                        <select id="modal-input-status" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">Selecione um status...</option>
+                            <option value="Em andamento">Em andamento</option>
+                            <option value="recurso">Recurso</option>
+                            <option value="Finalizado">Finalizado</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Descrição do Processo</label>
+                        <input type="text" id="modal-input-descricao" placeholder="Ex: Vaga AEE Garanhuns..." class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Campus</label>
+                        <select id="modal-input-campus" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">Selecione o Campus...</option>
+                            <option value="Abreu e Lima">Abreu e Lima</option>
+                            <option value="Afogados da Ingazeira">Afogados da Ingazeira</option>
+                            <option value="Barreiros">Barreiros</option>
+                            <option value="Belo Jardim">Belo Jardim</option>
+                            <option value="Cabo de Santo Agostinho">Cabo de Santo Agostinho</option>
+                            <option value="Caruaru">Caruaru</option>
+                            <option value="Garanhuns">Garanhuns</option>
+                            <option value="Igarassu">Igarassu</option>
+                            <option value="Ipojuca">Ipojuca</option>
+                            <option value="Jaboatão dos Guararapes">Jaboatão dos Guararapes</option>
+                            <option value="Olinda">Olinda</option>
+                            <option value="Palmares">Palmares</option>
+                            <option value="Paulista">Paulista</option>
+                            <option value="Pesqueira">Pesqueira</option>
+                            <option value="Recife">Recife</option>
+                            <option value="Vitória de Santo Antão">Vitória de Santo Antão</option>
+                            <option value="EaD">EaD</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Provável Campus Novo Ciclo</label>
+                        <select id="modal-input-provavel-campus" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">Selecione o Provável Campus...</option>
+                            <option value="Abreu e Lima">Abreu e Lima</option>
+                            <option value="Afogados da Ingazeira">Afogados da Ingazeira</option>
+                            <option value="Barreiros">Barreiros</option>
+                            <option value="Belo Jardim">Belo Jardim</option>
+                            <option value="Cabo de Santo Agostinho">Cabo de Santo Agostinho</option>
+                            <option value="Caruaru">Caruaru</option>
+                            <option value="Garanhuns">Garanhuns</option>
+                            <option value="Igarassu">Igarassu</option>
+                            <option value="Ipojuca">Ipojuca</option>
+                            <option value="Jaboatão dos Guararapes">Jaboatão dos Guararapes</option>
+                            <option value="Olinda">Olinda</option>
+                            <option value="Palmares">Palmares</option>
+                            <option value="Paulista">Paulista</option>
+                            <option value="Pesqueira">Pesqueira</option>
+                            <option value="Recife">Recife</option>
+                            <option value="Vitória de Santo Antão">Vitória de Santo Antão</option>
+                            <option value="EaD">EaD</option>
+                        </select>
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Eixo Profissional</label>
+                        <select id="modal-input-eixo" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">Selecione o Eixo Profissional...</option>
+                            <option value="Gestão e Negócios - Logística (103)">Gestão e Negócios - Logística (103)</option>
+                            <option value="Gestão e Negócios - Contabilidade (104)">Gestão e Negócios - Contabilidade (104)</option>
+                            <option value="Gestão e Negócios - Economia (105)">Gestão e Negócios - Economia (105)</option>
+                            <option value="Gestão e Negócios - Direito (106)">Gestão e Negócios - Direito (106)</option>
+                            <option value="Ambiente e Saúde - Enfermagem Neonatal e Pediátrica (204)">Ambiente e Saúde - Enfermagem Neonatal e Pediátrica (204)</option>
+                            <option value="Ambiente e Saúde - Enfermagem Psicologia (208)">Ambiente e Saúde - Enfermagem Psicologia (208)</option>
+                            <option value="Ciências da Natureza - Biologia (301)">Ciências da Natureza - Biologia (301)</option>
+                            <option value="Ciências Humanas - Filosofia (401)">Ciências Humanas - Filosofia (401)</option>
+                            <option value="Ciências Humanas - História (403)">Ciências Humanas - História (403)</option>
+                            <option value="Ciências Humanas - Sociologia (404)">Ciências Humanas - Sociologia (404)</option>
+                            <option value="Controle e Processos Industriais - Mecânica (504)">Controle e Processos Industriais - Mecânica (504)</option>
+                            <option value="Informação e Comunicação - Desenvolvimento (701)">Informação e Comunicação - Desenvolvimento (701)</option>
+                            <option value="Informação e Comunicação - Redes (703)">Informação e Comunicação - Redes (703)</option>
+                            <option value="Infraestrutura - Engenharia Civil (804)">Infraestrutura - Engenharia Civil (804)</option>
+                            <option value="Linguagens - Português (901)">Linguagens - Português (901)</option>
+                            <option value="Linguagens - Libras (904)">Linguagens - Libras (904)</option>
+                            <option value="Linguagens - Educação Física (905)">Linguagens - Educação Física (905)</option>
+                            <option value="Matemática - Matemática (1001)">Matemática - Matemática (1001)</option>
+                            <option value="Desenvolvimento Social - AEE (1401)">Desenvolvimento Social - AEE (1401)</option>
+                            <option value="Controle e Processos Industriais - Eletroeletrônica">Controle e Processos Industriais - Eletroeletrônica</option>
+                            <option value="Gestão e Negócios - Administração Geral (101)">Gestão e Negócios - Administração Geral (101)</option>
+                            <option value="Enfermagem - Cuidados Intensivos (201)">Enfermagem - Cuidados Intensivos (201)</option>
+                            <option value="Ciências Humanas - Pedagogia (405)">Ciências Humanas - Pedagogia (405)</option>
+                            <option value="Produção Cultural e Design - Design e Interação (601)">Produção Cultural e Design - Design e Interação (601)</option>
+                            <option value="Produção Cultural e Design - Animação e Jogos (603)">Produção Cultural e Design - Animação e Jogos (603)</option>
+                            <option value="Produção Cultural e Design - Audiovisual (606)">Produção Cultural e Design - Audiovisual (606)</option>
+                            <option value="Infraestrutura - Estruturas (803)">Infraestrutura - Estruturas (803)</option>
+                            <option value="Infraestrutura - Topografia e Geoprocessamento (805)">Infraestrutura - Topografia e Geoprocessamento (805)</option>
+                            <option value="Linguagens - Inglês (903)">Linguagens - Inglês (903)</option>
+                            <option value="Recursos Naturais - Produção Alimentícia (1101)">Recursos Naturais - Produção Alimentícia (1101)</option>
+                            <option value="Produção Industrial - Engenharia de Produção (1201)">Produção Industrial - Engenharia de Produção (1201)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Qtd. Vagas</label>
+                        <input type="number" id="modal-input-vagas" min="0" placeholder="0" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Qtd. Inscrições</label>
+                        <input type="number" id="modal-input-inscricoes" min="0" placeholder="0" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Análise Pessoal</label>
+                        <textarea id="modal-input-analise" rows="3" class="w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Insira suas anotações aqui..."></textarea>
+                    </div>
+                </form>
+            </div>
+
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-between items-center rounded-b-lg">
+                <button onclick="excluirProcesso()" class="px-4 py-2 bg-white text-red-600 border border-red-300 rounded-md hover:bg-red-50 font-medium transition-colors shadow-sm text-sm">
+                    Excluir Processo
+                </button>
+                <div class="flex gap-3">
+                    <button onclick="fecharModal()" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-100">Cancelar</button>
+                    <button onclick="salvarDadosCustomizados()" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 shadow">Salvar Alterações</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let processosScraping = [];
+        let dadosCustomizados = {};
+        let processosMesclados = [];
+        let abaAtiva = 'todos'; 
+        let favoritosSalvos = JSON.parse(localStorage.getItem('sei_favoritos')) || [];
+
+        document.getElementById('contador-favoritos').innerText = favoritosSalvos.length;
+
+        // ====== FUNÇÕES DE ADICIONAR E EXCLUIR PROCESSO ======
+        function abrirModalNovo() {
+            document.getElementById('input-novo-link').value = '';
+            document.getElementById('modal-novo').classList.add('modal-active');
+        }
+
+        function fecharModalNovo() {
+            document.getElementById('modal-novo').classList.remove('modal-active');
+        }
+
+        async function salvarNovoProcesso() {
+            const link = document.getElementById('input-novo-link').value.trim();
+            if (!link) {
+                alert('Por favor, cole um link válido.');
+                return;
+            }
+
+            const btn = document.getElementById('btn-salvar-novo');
+            const textoOriginal = btn.innerHTML;
+            
+            btn.innerHTML = `<svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Validando no SEI...`;
+            btn.disabled = true;
+            btn.classList.add('opacity-75', 'cursor-not-allowed');
+
+            try {
+                const response = await fetch('/api/processos/novo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ link })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    alert(`Processo (${data.numero}) adicionado com sucesso!`);
+                    fecharModalNovo();
+                    carregarDados(); 
+                } else {
+                    alert(data.erro || 'Ocorreu um erro ao tentar salvar.');
+                }
+            } catch (error) {
+                alert('Erro de conexão ao tentar validar o link.');
+                console.error(error);
+            } finally {
+                btn.innerHTML = textoOriginal;
+                btn.disabled = false;
+                btn.classList.remove('opacity-75', 'cursor-not-allowed');
+            }
+        }
+
+        async function excluirProcesso() {
+            const numero = document.getElementById('modal-input-numero').value;
+            const link = document.getElementById('modal-input-url').value;
+
+            const confirmacao = confirm(`⚠️ ATENÇÃO!\n\nVocê tem certeza que deseja EXCLUIR DEFINITIVAMENTE o processo:\n${numero}?\n\nEle será removido do sistema e deixará de ser monitorado.`);
+
+            if (!confirmacao) return;
+
+            try {
+                const response = await fetch('/api/processos/custom', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ link })
+                });
+
+                if (response.ok) {
+                    alert('Processo excluído com sucesso.');
+                    fecharModal();
+                    
+                    processosScraping = processosScraping.filter(p => p.url !== link);
+                    
+                    const favIndex = favoritosSalvos.indexOf(link);
+                    if (favIndex !== -1) {
+                        favoritosSalvos.splice(favIndex, 1);
+                        localStorage.setItem('sei_favoritos', JSON.stringify(favoritosSalvos));
+                        document.getElementById('contador-favoritos').innerText = favoritosSalvos.length;
+                    }
+
+                    mesclarDados(); 
+                } else {
+                    const data = await response.json();
+                    alert(data.erro || 'Erro ao excluir processo no servidor.');
+                }
+            } catch (error) {
+                console.error('Erro:', error);
+                alert('Erro de conexão ao tentar excluir.');
+            }
+        }
+        // ===============================================
+
+        function converterDataParaNumero(texto) {
+            if (!texto || texto === '-') return 0;
+            try {
+                const regex = /(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?/;
+                const match = texto.match(regex);
+                
+                if (match) {
+                    const dia = match[1];
+                    const mes = match[2];
+                    const ano = match[3];
+                    let hora = match[4] || '00:00:00';
+                    if (hora.length === 5) hora += ':00'; 
+                    
+                    return new Date(`${ano}-${mes}-${dia}T${hora}`).getTime();
+                }
+                return 0;
+            } catch (e) {
+                return 0; 
+            }
+        }
+
+        async function carregarDados() {
+            try {
+                const resScraping = await fetch('/api/dados');
+                const dataScraping = await resScraping.json();
+                
+                if (dataScraping.ultimaVarredura) {
+                    document.getElementById('ultima-varredura').innerText = dataScraping.ultimaVarredura;
+                }
+                processosScraping = dataScraping.processos;
+
+                const resCustom = await fetch('/api/processos/custom');
+                const dataCustom = await resCustom.json();
+                
+                dadosCustomizados = {};
+                dataCustom.forEach(item => {
+                    dadosCustomizados[item.link] = item;
+                });
+
+                mesclarDados();
+            } catch (error) {
+                console.error("Erro ao buscar dados:", error);
+            }
+        }
+
+        function mesclarDados() {
+            processosMesclados = processosScraping.map(proc => {
+                const custom = dadosCustomizados[proc.url] || {};
+                return {
+                    ...proc,
+                    descricaoCustom: custom.descricao || '',
+                    statusCustom: custom.status || '',
+                    analiseCustom: custom.analise_pessoal || '',
+                    campusCustom: custom.campus || '',
+                    eixoCustom: custom.eixo_profissional || '',
+                    vagasCustom: custom.vagas || '',
+                    inscricoesCustom: custom.inscricoes || '',
+                    provavelCampusCustom: custom.provavel_campus_novo_ciclo || '' // Garantindo que o campus provável seja resgatado
+                };
+            });
+            renderizarTela();
+        }
+
+        function renderizarTela() {
+            const tbody = document.getElementById('tbody-processos');
+            const mensagemVazia = document.getElementById('mensagem-vazia');
+            
+            const termoBusca = document.getElementById('input-busca').value.toLowerCase();
+            const filtroStatus = document.getElementById('select-status').value;
+            const tipoOrdenacao = document.getElementById('select-ordenacao').value;
+            
+            tbody.innerHTML = ''; 
+
+            let filtrados = processosMesclados.filter(proc => {
+                const ehFavorito = favoritosSalvos.includes(proc.url);
+                if (abaAtiva === 'favoritos' && !ehFavorito) return false;
+                
+                const textoBusca = (proc.titulo + ' ' + proc.descricaoCustom + ' ' + proc.campusCustom + ' ' + proc.eixoCustom + ' ' + proc.provavelCampusCustom).toLowerCase();
+                if (termoBusca && !textoBusca.includes(termoBusca)) return false;
+
+                const statusProc = proc.statusCustom || '';
+                if (filtroStatus !== 'Todos') {
+                    if (filtroStatus === 'Sem status' && statusProc !== '') return false;
+                    if (filtroStatus !== 'Sem status' && statusProc !== filtroStatus) return false;
+                }
+
+                return true;
+            });
+
+            filtrados.sort((a, b) => {
+                let dataA, dataB;
+                if (tipoOrdenacao.startsWith('doc_')) {
+                    dataA = converterDataParaNumero(a.ultimoDocumento);
+                    dataB = converterDataParaNumero(b.ultimoDocumento);
+                } else {
+                    dataA = converterDataParaNumero(a.ultimaMovimentacao?.data);
+                    dataB = converterDataParaNumero(b.ultimaMovimentacao?.data);
+                }
+
+                if (tipoOrdenacao.endsWith('_recente')) {
+                    return dataB - dataA; 
+                } else {
+                    return dataA - dataB; 
+                }
+            });
+
+            if (filtrados.length === 0) {
+                mensagemVazia.classList.remove('hidden');
+                document.querySelector('.overflow-hidden').classList.add('hidden'); 
+            } else {
+                mensagemVazia.classList.add('hidden');
+                document.querySelector('.overflow-hidden').classList.remove('hidden'); 
+                
+                filtrados.forEach(proc => {
+                    tbody.innerHTML += renderLinha(proc, favoritosSalvos.includes(proc.url));
+                });
+            }
+        }
+
+        function renderLinha(proc, isFavorito) {
+            const corEstrela = isFavorito ? 'text-yellow-400 hover:text-yellow-500' : 'text-gray-300 hover:text-yellow-400';
+            
+            // Construção lógica da tag do Campus
+            let tagCampus = '';
+            if (proc.campusCustom && proc.provavelCampusCustom) {
+                tagCampus = `
+                    <div class="flex items-center gap-1 mt-1 flex-wrap">
+                        <span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20 whitespace-nowrap">${proc.campusCustom}</span>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+                        <span class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 ring-1 ring-inset ring-indigo-600/20 whitespace-nowrap" title="Provável Campus do Novo Ciclo">${proc.provavelCampusCustom}</span>
+                    </div>`;
+            } else if (proc.campusCustom) {
+                tagCampus = `<span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20 whitespace-nowrap mt-1">${proc.campusCustom}</span>`;
+            } else if (proc.provavelCampusCustom) {
+                tagCampus = `<span class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 ring-1 ring-inset ring-indigo-600/20 whitespace-nowrap mt-1" title="Provável Campus do Novo Ciclo">Provável: ${proc.provavelCampusCustom}</span>`;
+            } else {
+                tagCampus = `<span class="italic text-gray-400 font-normal text-xs mt-1 block">Campus não definido</span>`;
+            }
+
+            const textoEixo = proc.eixoCustom ? `📚 ${proc.eixoCustom}` : '<span class="italic text-gray-400 font-normal">Eixo não definido</span>';
+            
+            const temAnalise = proc.analiseCustom && proc.analiseCustom.trim() !== '';
+            const indicadorAnalise = temAnalise 
+                ? `<span class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 ring-1 ring-inset ring-indigo-600/20 whitespace-nowrap" title="Possui análise pessoal salva">📝 Analisado</span>` 
+                : '';
+
+            let corStatus = 'bg-white text-gray-800 border-gray-300';
+            let textoStatus = proc.statusCustom;
+            if (!proc.statusCustom) {
+                corStatus = 'bg-red-50 text-red-600 border-red-200';
+                textoStatus = 'Falta inserir status';
+            } else if (proc.statusCustom === 'Em andamento') {
+                corStatus = 'bg-blue-50 text-blue-700 border-blue-200';
+            } else if (proc.statusCustom === 'Finalizado') {
+                corStatus = 'bg-green-50 text-green-700 border-green-200';
+            } else if (proc.statusCustom === 'recurso') {
+                corStatus = 'bg-orange-50 text-orange-700 border-orange-200';
+                textoStatus = 'Recurso'; 
+            }
+
+            const dataMov = proc.ultimaMovimentacao?.data || '-';
+            const descMov = proc.ultimaMovimentacao?.descricao || 'Sem descrição';
+            const ultimoDoc = proc.ultimoDocumento || '-';
+
+            const procJson = btoa(unescape(encodeURIComponent(JSON.stringify(proc))));
+
+            return `
+                <tr class="transition-colors hover:bg-gray-50 border-b group">
+                    <td class="px-4 py-4 whitespace-nowrap text-center align-middle" onclick="event.stopPropagation()">
+                        <button onclick="toggleFavorito('${proc.url}')" class="${corEstrela} transition-colors focus:outline-none" title="Favoritar">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 fill-current inline-block transform group-hover:scale-110 transition-transform" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                            </svg>
+                        </button>
+                    </td>
+                    <td class="px-4 py-4 clickable-row" onclick="abrirModal('${procJson}')">
+                        <div class="flex items-center gap-2 mb-1">
+                            ${tagCampus}
+                            ${indicadorAnalise}
+                        </div>
+                        <div class="text-sm font-medium text-gray-700 truncate max-w-[200px] xl:max-w-[300px] mb-1" title="${proc.eixoCustom || ''}">${textoEixo}</div>
+                        <div class="text-xs text-gray-500 font-mono">${proc.titulo || 'Número não encontrado'}</div>
+                    </td>
+                    <td class="px-4 py-4 clickable-row" onclick="abrirModal('${procJson}')">
+                        <div class="text-sm font-medium text-gray-900">${dataMov}</div>
+                        <div class="text-xs text-gray-500 mt-1 truncate max-w-[200px] xl:max-w-xs" title="${descMov}">${descMov}</div>
+                    </td>
+                    <td class="px-4 py-4 clickable-row" onclick="abrirModal('${procJson}')">
+                        <div class="text-[11px] font-medium text-gray-600 bg-gray-100 border border-gray-200 px-2 py-1 rounded truncate max-w-[150px] xl:max-w-[200px]" title="${ultimoDoc}">
+                            ${ultimoDoc}
+                        </div>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap clickable-row" onclick="abrirModal('${procJson}')">
+                        <div class="text-[11px] font-bold uppercase tracking-wider border px-2 py-1 rounded w-max shadow-sm ${corStatus}">
+                            ${textoStatus}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }
+
+        function abrirModal(procJsonBase64) {
+            const proc = JSON.parse(decodeURIComponent(escape(atob(procJsonBase64))));
+            
+            document.getElementById('modal-titulo').innerText = `Processo: ${proc.titulo}`;
+            document.getElementById('modal-info-qtd').innerText = `Total de eventos: ${proc.total}\nDocumentos: ${proc.qtdDocumentos || 0}\nEm Aberto: ${proc.emAberto} / Concluídos: ${proc.concluidas}`;
+            document.getElementById('modal-info-mov').innerText = `${proc.ultimaMovimentacao?.data} - ${proc.ultimaMovimentacao?.unidade}\n\n${proc.ultimaMovimentacao?.descricao}`;
+            document.getElementById('modal-link-sei').href = proc.url;
+
+            document.getElementById('modal-input-url').value = proc.url;
+            document.getElementById('modal-input-numero').value = proc.titulo;
+            document.getElementById('modal-input-descricao').value = proc.descricaoCustom || '';
+            document.getElementById('modal-input-status').value = proc.statusCustom || '';
+            document.getElementById('modal-input-analise').value = proc.analiseCustom || '';
+            
+            document.getElementById('modal-input-campus').value = proc.campusCustom || '';
+            document.getElementById('modal-input-eixo').value = proc.eixoCustom || '';
+            document.getElementById('modal-input-vagas').value = proc.vagasCustom || '';
+            document.getElementById('modal-input-inscricoes').value = proc.inscricoesCustom || '';
+            document.getElementById('modal-input-provavel-campus').value = proc.provavelCampusCustom || '';
+
+            document.getElementById('modal-detalhes').classList.add('modal-active');
+        }
+
+        function fecharModal() {
+            document.getElementById('modal-detalhes').classList.remove('modal-active');
+        }
+
+        async function salvarDadosCustomizados() {
+            const payload = {
+                link: document.getElementById('modal-input-url').value,
+                numero: document.getElementById('modal-input-numero').value,
+                descricao: document.getElementById('modal-input-descricao').value,
+                status: document.getElementById('modal-input-status').value,
+                analise_pessoal: document.getElementById('modal-input-analise').value,
+                campus: document.getElementById('modal-input-campus').value,
+                eixo_profissional: document.getElementById('modal-input-eixo').value,
+                vagas: document.getElementById('modal-input-vagas').value,
+                inscricoes: document.getElementById('modal-input-inscricoes').value,
+                provavel_campus_novo_ciclo: document.getElementById('modal-input-provavel-campus').value
+            };
+
+            try {
+                const response = await fetch('/api/processos/custom', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (response.ok) {
+                    fecharModal();
+                    carregarDados(); 
+                } else {
+                    alert('Erro ao salvar os dados.');
+                }
+            } catch (error) {
+                console.error('Erro:', error);
+                alert('Erro de conexão ao salvar.');
+            }
+        }
+
+        function mudarAba(aba) {
+            abaAtiva = aba;
+            const btnTodos = document.getElementById('btn-aba-todos');
+            const btnFavoritos = document.getElementById('btn-aba-favoritos');
+
+            if (aba === 'todos') {
+                btnTodos.className = "tab-btn flex-1 md:flex-none px-6 py-2 rounded-md font-medium text-sm bg-white shadow text-gray-800";
+                btnFavoritos.className = "tab-btn flex-1 md:flex-none px-6 py-2 rounded-md font-medium text-sm text-gray-600 hover:text-gray-800 bg-transparent shadow-none";
+            } else {
+                btnFavoritos.className = "tab-btn flex-1 md:flex-none px-6 py-2 rounded-md font-medium text-sm bg-white shadow text-gray-800";
+                btnTodos.className = "tab-btn flex-1 md:flex-none px-6 py-2 rounded-md font-medium text-sm text-gray-600 hover:text-gray-800 bg-transparent shadow-none";
+            }
+            renderizarTela();
+        }
+
+        function toggleFavorito(url) {
+            const index = favoritosSalvos.indexOf(url);
+            if (index === -1) favoritosSalvos.push(url);
+            else favoritosSalvos.splice(index, 1);
+
+            localStorage.setItem('sei_favoritos', JSON.stringify(favoritosSalvos));
+            document.getElementById('contador-favoritos').innerText = favoritosSalvos.length;
+            renderizarTela();
+        }
+
+        carregarDados();
+        setInterval(carregarDados, 15000); 
+    </script>
+</body>
+</html>
